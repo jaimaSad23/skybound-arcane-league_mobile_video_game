@@ -1,0 +1,23 @@
+# Godot
+.godot/
+*.translation
+
+# Android build output and signing
+/android/
+/build/
+*.apk
+*.aab
+*.apks
+*.idsig
+*.keystore
+*.jks
+
+# Local machine config
+local.env
+
+# Blender backups
+*.blend[0-9]*
+
+# OS
+Thumbs.db
+.DS_Store
