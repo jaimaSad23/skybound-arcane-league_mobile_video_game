@@ -8,6 +8,8 @@
 
 An offline 3D broom-flying sports game for Android, built with Godot.
 
+[Visit the website and download the game](https://jaimasad23.github.io/skybound-arcane-league_mobile_video_game/)
+
 ![Godot 4.8](https://img.shields.io/badge/Godot-4.8-1B2540?logo=godotengine&logoColor=white)
 ![GDScript](https://img.shields.io/badge/GDScript-1B2540)
 ![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-1B2540?logo=android&logoColor=white)
