@@ -1,7 +1,6 @@
-# Test report, 2026-12-30 (Windows 11, Godot 4.8), build 0.2.0
-- `--selftest` headless: **82 passed, 0 failed**, including a live-match check that the Aether Wisp appears at 60 s (measured 60.02 s).
-- 12 AI-only matches all finished, no stuck strikers.
-- Screenshots at 1600x720 inspected. On this PC (Intel UHD 620): 23-34 ms per frame, about 600-970k triangles, under 300 draw calls.
-- Mobile renderer runs on the PC at similar cost; Compatibility stays the default.
-- APK 66 MB, signature verifies.
-- **Not tested:** anything on the phone (install, frame rate, touch, control size, audio).
+# Test report, 2026-12-30 (Windows 11, Godot 4.8), build 1.0.0
+- `--selftest` headless: **181 passed, 0 failed**: no roles, player-only Snitch capture, achievements (no duplicates), profile save/reload, AI matches (no AI captures, none stuck or unfinished), splash and celebration flow. Run on the installed build (new fonts, centred startup logo).
+- PC screenshots inspected: menu, match, victory celebration, results, achievements page, notification, startup screen.
+- Fixed from those: notification covering titles, blocky castle, cropped crest, square particles.
+- OnePlus 9: final APK installed; system splash (app icon on dark grey), startup screen and main menu inspected; no errors in logcat.
+- **Not tested**: 1.0.0 gameplay, celebration and achievements on the phone, audio by ear, frame rate (last measured on 0.6.0), long-session heat.

@@ -1,14 +1,16 @@
 class_name SimAI
 extends RefCounted
-## Role state machines (decisions, staggered) plus steering (every tick).
+## Situational decisions (staggered) plus steering (every tick). No rider has a fixed position.
 
 const PARAMS := {
 	"react": [0.55, 0.3, 0.16],
 	"speed": [0.8, 0.92, 0.97],
-	"spread": [5.0, 3.6, 3.0],
+	"spread": [1.8, 1.3, 1.05],
 	"save": [0.55, 0.72, 0.8],
 	"act": [0.25, 0.5, 0.68],
 }
+## where a supporting rider settles, by slot: ahead of the ball (m), height, width
+const SUPPORT := [Vector3(14, 12, -11), Vector3(-6, 9, 0), Vector3(14, 13, 12), Vector3(-14, 12, 0), Vector3(-10, 14, -14), Vector3(8, 16, 14), Vector3(3, 19, -18)]
 
 static func update(s: Sim, dt: float) -> void:
 	for i in s.riders.size():
@@ -21,10 +23,10 @@ static func update(s: Sim, dt: float) -> void:
 			_decide(s, r)
 		_steer(s, r)
 
-static func _closest_striker(s: Sim, team: int, to: Vector3) -> Sim.Rider:
+static func _nearest(s: Sim, team: int, to: Vector3, skip: Sim.Rider = null) -> Sim.Rider:
 	var best: Sim.Rider = null
 	for o in s.riders:
-		if o.team == team and o.role == Sim.Role.STRIKER and o.stagger <= 0.0:
+		if o.team == team and o != skip and o.stagger <= 0.0:
 			if best == null or o.pos.distance_to(to) < best.pos.distance_to(to):
 				best = o
 	return best
@@ -34,85 +36,61 @@ static func _decide(s: Sim, r: Sim.Rider) -> void:
 	var ball := s.ball
 	var holder := ball.holder
 	var skill := s._skill(r)
-	var lane := -1.0 if r.slot == 0 else 1.0
+	var lane := 0.0 if r.slot % 3 == 1 else (-1.0 if r.slot % 3 == 0 else 1.0)
 	r.station = false
 	r.boost = false
 	r.face = ball.pos
-	match r.role:
-		Sim.Role.STRIKER:
-			if holder == r:
-				_carry(s, r, d, skill)
-			elif holder == null:
-				if ball.pass_to == r or _closest_striker(s, r.team, ball.pos) == r:
-					r.goal = ball.pos + ball.vel * 0.3
-					r.boost = r.pos.distance_to(r.goal) > 14.0 and r.stamina > 30.0
-				else:
-					r.goal = Vector3(ball.pos.x + d * 12.0, 11, lane * 10.0)
-			elif holder.team == r.team:
-				r.goal = Vector3(clamp(holder.pos.x + d * 14.0, -34, 34), 12, lane * 11.0)
-			elif _closest_striker(s, r.team, holder.pos) == r:
-				r.goal = holder.pos + holder.forward() * 2.0
-				r.boost = r.pos.distance_to(r.goal) > 10.0 and r.stamina > 40.0
-				if r.pos.distance_to(holder.pos) < 4.3 and s.rng.randf() < PARAMS.act[skill] * 0.6:
-					s.action(r)
-			else:
-				r.goal = Vector3(holder.pos.x - d * 14.0, 11, lane * 8.0)
-		Sim.Role.GUARDIAN:
-			if holder == r:
-				r.goal = Vector3(-d * 30.0, 12, 0)
-				r.face = Vector3(d * 40.0, 12, 0)
-				if s.rng.randf() < 0.5:
-					var to := s.pass_target(r)
-					if to != null:
-						r.yaw = atan2(to.pos.x - r.pos.x, to.pos.z - r.pos.z)
-						s.do_pass(r, to)
-			elif holder == null and ball.pos.x * -d > 26.0 and ball.vel.length() < 15.0:
-				r.goal = ball.pos
-			else:
-				r.station = true
-				var ahead := ball.pos + ball.vel * 0.25
-				var line := -d * (Sim.GOAL_X - 3.0)
-				if holder == null and ball.vel.x * -d > 15.0:
-					# intercept an incoming shot where it will cross the guard line
-					var t: float = maxf(0.0, (line - ball.pos.x) / ball.vel.x)
-					ahead = ball.pos + ball.vel * t
-					r.boost = r.stamina > 20.0
-				r.goal = Vector3(line, clamp(ahead.y, 9.0, 16.0), clamp(ahead.z, -9.0, 9.0))
-		Sim.Role.SENTINEL:
-			var threat: Sim.Hazard = null
-			var best := 1e9
-			for h in s.hazards:
-				if h.owner == r.team:
-					continue
-				var dist := r.pos.distance_to(h.pos)
-				if h.target != null and h.target.team == r.team:
-					dist *= 0.5
-				if dist < best:
-					best = dist
-					threat = h
-			if threat != null:
-				r.goal = threat.pos + threat.vel * 0.3
-				r.boost = best > 14.0 and r.stamina > 40.0
-				if r.pos.distance_to(threat.pos) < 6.5 and s.rng.randf() < PARAMS.act[skill]:
-					s.action(r)
-			else:
-				r.goal = Vector3(ball.pos.x - d * 8.0, 15, -ball.pos.z)
-		Sim.Role.TRACKER:
-			if s.wisp_active:
-				r.goal = s.wisp_pos + s.wisp_vel * [0.1, 0.25, 0.35][skill]
-				r.boost = r.pos.distance_to(r.goal) > 7.0 and r.stamina > [60.0, 35.0, 15.0][skill]
-				if r.pos.distance_to(s.wisp_pos) < 4.2 and s.rng.randf() < PARAMS.act[skill] * 0.5:
-					s.action(r)
-			elif r.pos.distance_to(r.goal) < 6.0 or r.goal.y < 16.0:
-				r.goal = Vector3(s.rng.randf_range(-30, 30), s.rng.randf_range(18, 26), s.rng.randf_range(-20, 20))
-	# dodge an incoming hazard
+	# whoever is closest goes for the ball; whoever is furthest back minds the hoops
+	var chaser := _nearest(s, r.team, ball.pos)
+	var keeper := _nearest(s, r.team, Vector3(-d * Sim.GOAL_X, 12, 0), chaser)
+	if holder == r:
+		_carry(s, r, d, skill)
+	elif holder == null and (ball.pass_to == r or chaser == r):
+		r.goal = ball.pos + ball.vel * 0.3
+		r.boost = r.pos.distance_to(r.goal) > 14.0 and r.stamina > 30.0
+	elif keeper == r:
+		r.station = true
+		var ahead := ball.pos + ball.vel * 0.25
+		var line := -d * (Sim.GOAL_X - 3.0)
+		if holder == null and ball.vel.x * -d > 15.0:
+			# intercept an incoming shot where it will cross the guard line
+			var t: float = maxf(0.0, (line - ball.pos.x) / ball.vel.x)
+			ahead = ball.pos + ball.vel * t
+			r.boost = r.stamina > 20.0
+		r.goal = Vector3(line, clamp(ahead.y, 9.0, 16.0), clamp(ahead.z, -9.0, 9.0))
+	elif holder != null and holder.team != r.team:
+		if chaser == r:
+			r.goal = holder.pos + holder.forward() * 2.0
+			r.boost = r.pos.distance_to(r.goal) > 10.0 and r.stamina > 40.0
+			if r.pos.distance_to(holder.pos) < 4.3 and s.rng.randf() < PARAMS.act[skill] * 0.6:
+				s.action(r)
+		else:
+			# screen the passing lanes between the carrier and our hoops
+			var own := Vector3(-d * Sim.GOAL_X, 11, lane * 8.0)
+			r.goal = holder.pos.lerp(own, 0.2 + 0.1 * r.slot)
+			if ball.pass_to != null:
+				r.goal = ball.pos.lerp(ball.pass_to.pos, 0.6)
+	else:
+		var at: Vector3 = holder.pos if holder != null else ball.pos
+		var spot: Vector3 = SUPPORT[r.slot]
+		r.goal = Vector3(clamp(at.x + d * spot.x, -36, 36), spot.y, spot.z)
 	for h in s.hazards:
-		if h.rest <= 0.0 and h.owner != r.team and r.pos.distance_to(h.pos) < 4.5 and s.rng.randf() < PARAMS.act[skill] * 0.35:
+		var dist := r.pos.distance_to(h.pos)
+		if h.owner != r.team and dist < 6.5 and holder != r and s.rng.randf() < PARAMS.act[skill] * 0.2:
+			s.action(r)
+		# dodge an incoming hazard
+		if h.rest <= 0.0 and h.owner != r.team and dist < 4.5 and s.rng.randf() < PARAMS.act[skill] * 0.35:
 			s.dodge(r)
 
 static func _carry(s: Sim, r: Sim.Rider, d: float, skill: int) -> void:
 	var hoop := Sim.hoop_pos(r.team, 1)
-	r.goal = Vector3(hoop.x - d * 8.0, 12, (-5.0 if r.slot == 0 else 5.0))
+	if r.pos.x * d < -24.0 and s.rng.randf() < 0.4: # clear it from deep
+		var mate := s.pass_target(r)
+		if mate != null:
+			r.yaw = atan2(mate.pos.x - r.pos.x, mate.pos.z - r.pos.z)
+			s.do_pass(r, mate)
+			return
+	r.goal = Vector3(hoop.x - d * 8.0, 12, [-5.0, 5.0, 0.0][r.slot % 3])
 	var dist := Vector2(hoop.x - r.pos.x, hoop.z - r.pos.z).length()
 	r.boost = r.stamina > 45.0 and dist > 24.0
 	if dist < 24.0 and r.pos.x * d < Sim.GOAL_X - 4.0:
@@ -122,11 +100,11 @@ static func _carry(s: Sim, r: Sim.Rider, d: float, skill: int) -> void:
 		return
 	var pressured := false
 	for o in s.riders:
-		if o.team != r.team and o.can_hold() and o.pos.distance_to(r.pos) < 8.0:
+		if o.team != r.team and o.pos.distance_to(r.pos) < 8.0:
 			pressured = true
 	if pressured and s.rng.randf() < 0.3 + 0.15 * skill:
 		var to := s.pass_target(r)
-		if to != null and to.role == Sim.Role.STRIKER and to.pos.x * d > r.pos.x * d - 6.0:
+		if to != null and to.pos.x * d > r.pos.x * d - 6.0:
 			s.do_pass(r, to)
 
 static func _steer(_s: Sim, r: Sim.Rider) -> void:

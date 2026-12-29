@@ -6,8 +6,9 @@ signal pause_pressed
 
 const NAVY := Color(0.035, 0.05, 0.1, 0.62)
 const GOLD := Color(0.86, 0.72, 0.45)
-const TEAM := [Color(0.82, 0.24, 0.22), Color(0.36, 0.6, 0.92)]
-const FONT := preload("res://assets/cinzel.ttf")
+var TEAM := [Color.RED, Color.BLUE]
+const FONT := preload("res://assets/im_fell.ttf") # buttons and text
+const NUMBER_FONT := preload("res://assets/cinzel_decorative.ttf") # IM Fell numerals read as letters on a scoreboard
 
 var sim: Sim
 var world: World
@@ -15,6 +16,10 @@ var safe := Rect2()
 var stick_id := -1
 var stick_origin := Vector2.ZERO
 var stick := Vector2.ZERO
+var aim_id := -1 # right-hand drag: look around and fly up or down
+var aim_origin := Vector2.ZERO
+var aim := Vector2.ZERO
+var last_boost_tap := -1.0
 var held := {} # touch index -> button name
 var buttons := {} # name -> [center, radius]
 var banner := ""
@@ -36,17 +41,25 @@ func layout() -> void:
 			var k := size / win
 			safe = safe.intersection(Rect2(area.position * k, area.size * k))
 	var e := safe.end
+	# arcade shows four actions; the manual scheme adds height and dodge buttons
 	buttons = {
-		"action": [e - Vector2(102, 102), 56.0], "pass": [e - Vector2(232, 70), 40.0],
-		"boost": [e - Vector2(80, 236), 42.0], "dodge": [e - Vector2(200, 190), 38.0],
-		"up": [e - Vector2(338, 134), 36.0], "down": [e - Vector2(338, 50), 36.0],
-		"switch": [e - Vector2(72, 344), 32.0], "pause": [Vector2(e.x - 42, safe.position.y + 40), 24.0],
+		"action": [e - Vector2(112, 112), 66.0], "pass": [e - Vector2(262, 76), 48.0],
+		"boost": [e - Vector2(78, 262), 50.0], "switch": [e - Vector2(226, 216), 40.0],
+		"pause": [Vector2(e.x - 42, safe.position.y + 40), 26.0],
 	}
+	if manual():
+		buttons.merge({"up": [e - Vector2(380, 156), 40.0], "down": [e - Vector2(380, 60), 40.0], "dodge": [e - Vector2(80, 384), 38.0]})
 	if stick_id < 0:
-		stick_origin = Vector2(safe.position.x + 150, e.y - 140)
+		stick_origin = Vector2(safe.position.x + 160, e.y - 150)
+
+func manual() -> bool:
+	return int(Store.get_setting("controls")) == 1
+
 func release_all() -> void:
 	stick_id = -1
 	stick = Vector2.ZERO
+	aim_id = -1
+	aim = Vector2.ZERO
 	held.clear()
 	layout()
 
@@ -62,6 +75,9 @@ func touch(index: int, pos: Vector2, pressed: bool) -> void:
 			stick_id = -1
 			stick = Vector2.ZERO
 			layout()
+		if index == aim_id:
+			aim_id = -1
+			aim = Vector2.ZERO
 		held.erase(index)
 		return
 	var b := button_at(pos)
@@ -72,10 +88,16 @@ func touch(index: int, pos: Vector2, pressed: bool) -> void:
 		stick_id = index
 		stick_origin = pos
 		stick = Vector2.ZERO
+	elif pos.x >= size.x * 0.45 and aim_id < 0:
+		aim_id = index
+		aim_origin = pos
+		aim = Vector2.ZERO
 
 func drag(index: int, pos: Vector2) -> void:
 	if index == stick_id:
 		stick = ((pos - stick_origin) / 74.0).limit_length(1.0)
+	elif index == aim_id:
+		aim = ((pos - aim_origin) / 110.0).limit_length(1.0)
 
 func press(b: String) -> void:
 	if b == "pause":
@@ -89,6 +111,10 @@ func press(b: String) -> void:
 		"dodge": sim.dodge(sim.player)
 		"switch": sim.switch_player()
 		"boost":
+			var now := Time.get_ticks_msec() / 1000.0
+			if now - last_boost_tap < 0.32: # double tap rolls out of a bludger's path
+				sim.dodge(sim.player)
+			last_boost_tap = now
 			if sim.player.stamina > 5.0:
 				Audio.play("boost")
 
@@ -112,8 +138,8 @@ func apply_input() -> void:
 	var p := sim.player
 	var key := func(a, b): return Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b)
 	var sens: float = Store.get_setting("sensitivity")
-	var turn: float = stick.x * sens
-	var thr: float = -stick.y * 1.25
+	var turn: float = signf(stick.x) * pow(absf(stick.x), 1.4) * sens # gentle near the centre
+	var thr: float = -stick.y
 	if key.call(KEY_A, KEY_LEFT):
 		turn -= 1.0
 	if key.call(KEY_D, KEY_RIGHT):
@@ -122,10 +148,19 @@ func apply_input() -> void:
 		thr += 1.0
 	if key.call(KEY_S, KEY_DOWN):
 		thr -= 1.0
-	p.turn = clampf(turn, -1.0, 1.0)
-	p.throttle = clampf(thr, -1.0, 1.0)
 	var v := held.values()
-	p.climb = float(v.has("up") or key.call(KEY_SPACE, KEY_SPACE)) - float(v.has("down") or key.call(KEY_C, KEY_CTRL))
+	var climb := float(v.has("up") or key.call(KEY_SPACE, KEY_SPACE)) - float(v.has("down") or key.call(KEY_C, KEY_CTRL))
+	if climb == 0.0 and absf(aim.y) > 0.12:
+		climb = clampf(-aim.y * 1.35, -1.0, 1.0)
+	sim.arcade = not manual()
+	sim.look = -aim.x * 1.1
+	p.in_turn = clampf(turn, -1.0, 1.0)
+	p.in_climb = climb
+	p.in_thrust = clampf(thr, -1.0, 1.0)
+	if manual():
+		p.turn = p.in_turn
+		p.throttle = clampf(thr * 1.25, -1.0, 1.0)
+		p.climb = climb
 	p.boost = v.has("boost") or key.call(KEY_SHIFT, KEY_SHIFT)
 
 func show_banner(text: String, secs := 2.0) -> void:
@@ -137,9 +172,10 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _text(p: Vector2, s: String, fs: int, color := Color.WHITE, width := 600.0) -> void:
+	var font: Font = NUMBER_FONT if s.replace(":", "").is_valid_int() else FONT
 	var at := p - Vector2(width / 2.0, 0)
-	draw_string_outline(FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, 4, Color(0, 0, 0, 0.55))
-	draw_string(FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, color)
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, 4, Color(0, 0, 0, 0.55))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, color)
 
 ## Horizontal band that fades out at both ends, edged with a hairline.
 func _band(r: Rect2, color: Color) -> void:
@@ -222,28 +258,84 @@ func _marker(world_pos: Vector3, label: String, color: Color, edge := true) -> v
 		p = area.get_center() + dir * area.size * 0.5
 		p = p.clamp(area.position, area.end)
 	else:
+		if label == "QUAFFLE" or label == "SNITCH":
+			draw_arc(p, 15.0, 0, TAU, 28, Color(color, 0.7), 1.5, true)
 		p.y -= 26.0
 	_diamond(p, 7.0, Color(color, 0.85))
 	if off or label.begins_with("!") or label == "AIM":
 		_text(p + Vector2(0, -12), label, 14, color, 160)
 
+## Pulsing halo around the hoop a shot will go for.
+func _hoop_glow(at: Vector3) -> void:
+	var cam := world.camera
+	if cam.is_position_behind(at):
+		return
+	var c := cam.unproject_position(at)
+	var r := maxf(8.0, c.distance_to(cam.unproject_position(at + Vector3(0, 1.1, 0))))
+	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 160.0)
+	for w in [[9.0, 0.16], [5.0, 0.32], [2.5, 0.95]]:
+		draw_arc(c, r, 0, TAU, 48, Color(1.0, 0.82, 0.4, w[1] * pulse), w[0], true)
+
+## Names above riders: team-mates quietly, opponents marked in their colour.
+func _names(me: Sim.Rider) -> void:
+	var cam := world.camera
+	for i in sim.riders.size():
+		var r: Sim.Rider = sim.riders[i]
+		if r == me:
+			continue
+		var at: Vector3 = world.views[i].root.position + Vector3(0, 1.25, 0)
+		var dist := cam.global_position.distance_to(at)
+		if cam.is_position_behind(at) or dist < 2.5 or cam.unproject_position(at).y < safe.position.y + 100.0:
+			continue
+		var p := cam.unproject_position(at)
+		if not get_rect().has_point(p): # far off screen the marker degenerates
+			continue
+		var foe := r.team != me.team
+		if foe:
+			_diamond(p + Vector2(0, 8), 5.0, TEAM[r.team])
+		if dist < 45.0:
+			var own := r.team == sim.player_team and r.slot == 0 # your own flyer after SWITCH
+			var name_text := Profile.full_name(r, own).get_slice(" ", 0 if own else 1)
+			var c: Color = TEAM[r.team].lightened(0.35) if foe else Color(0.9, 0.92, 0.95, 0.72)
+			_text(p, name_text, 13 if foe else 12, c, 160)
+		elif not foe:
+			draw_circle(p, 2.5, Color(TEAM[r.team].lightened(0.4), 0.8))
+
+func goal_text(p: Sim.Rider) -> String:
+	for h in sim.hazards:
+		if h.target == p and h.rest <= 0.0 and h.pos.distance_to(p.pos) < 16.0:
+			return "Double-tap BOOST to dodge the Bludger"
+	if sim.wisp_active:
+		return "Catch the Golden Snitch to win the match!"
+	if sim.ball.holder == p:
+		return "Fly at the glowing hoop and tap SHOOT"
+	if sim.ball.holder == null:
+		return "Fly into the Quaffle to catch it"
+	if sim.ball.holder.team == p.team:
+		return "Get clear, then tap PASS to call for it"
+	return "Close on the carrier and tap STEAL"
+
 func _draw() -> void:
 	if sim == null or world == null or world.camera == null:
 		return
+	TEAM = [Houses.get_side(0).ui, Houses.get_side(1).ui]
 	var cx := safe.get_center().x
 	var top := safe.position.y
 	var p := sim.player
 	if p != null and sim.state != Sim.State.ENDED:
+		_names(p)
 		if sim.ball.holder != p:
-			_marker(sim.ball.pos, "BALL", Color.WHITE if sim.ball.holder == null else TEAM[sim.ball.holder.team])
+			_marker(sim.ball.pos, "QUAFFLE", Color.WHITE if sim.ball.holder == null else TEAM[sim.ball.holder.team])
 		if sim.wisp_active:
-			_marker(sim.wisp_pos, "WISP", GOLD)
+			_marker(sim.wisp_pos, "SNITCH", GOLD)
 		for h in sim.hazards:
 			if h.target == p and h.rest <= 0.0:
-				_marker(h.pos, "! ORB !", Color(0.85, 0.5, 1.0))
+				_marker(h.pos, "! BLUDGER !", Color(0.85, 0.5, 1.0))
 		if sim.ball.holder == p:
 			var i := sim.aim_hoop(p)
-			_marker(Sim.hoop_pos(p.team, maxi(i, 0) if i >= 0 else 1), "AIM" if i >= 0 else "GOAL", GOLD)
+			var hoop := Sim.hoop_pos(p.team, maxi(i, 0) if i >= 0 else 1)
+			_hoop_glow(hoop)
+			_marker(hoop, "AIM" if i >= 0 else "GOAL", GOLD)
 			var mate := sim.pass_target(p)
 			if mate != null:
 				_marker(mate.pos, "PASS", TEAM[p.team], false)
@@ -251,8 +343,8 @@ func _draw() -> void:
 		_band(Rect2(cx - 250, top + 10, 500, 44), NAVY)
 		_diamond(Vector2(cx - 180, top + 32), 11.0, TEAM[0])
 		_diamond(Vector2(cx + 180, top + 32), 11.0, TEAM[1])
-		_text(Vector2(cx - 118, top + 38), "PHOENIX", 16, Color.WHITE, 120)
-		_text(Vector2(cx + 118, top + 38), "WOLVES", 16, Color.WHITE, 120)
+		_text(Vector2(cx - 118, top + 38), Houses.get_side(0).name.to_upper(), 14, Color.WHITE, 120)
+		_text(Vector2(cx + 118, top + 38), Houses.get_side(1).name.to_upper(), 14, Color.WHITE, 120)
 		_text(Vector2(cx - 54, top + 43), str(sim.score[0]), 27, Color.WHITE, 70)
 		_text(Vector2(cx + 54, top + 43), str(sim.score[1]), 27, Color.WHITE, 70)
 		var secs := int(ceil(sim.time_left))
@@ -262,6 +354,9 @@ func _draw() -> void:
 	elif banner_t > 0.0:
 		_band(Rect2(cx - 420, size.y * 0.2, 840, 58), Color(NAVY, 0.55 * minf(1.0, banner_t * 2.0)))
 		_text(Vector2(cx, size.y * 0.2 + 39), banner, 28, Color(1.0, 0.9, 0.68, minf(1.0, banner_t * 2.0)), 1100)
+	if hint == "" and p != null and sim.state == Sim.State.PLAYING and banner_t <= 0.0:
+		_band(Rect2(cx - 300, top + 58, 600, 28), Color(NAVY, 0.75))
+		_text(Vector2(cx, top + 78), goal_text(p), 16, Color(1.0, 0.93, 0.74), 700)
 	if hint != "":
 		_band(Rect2(cx - 380, top + 66, 760, 36), NAVY)
 		_text(Vector2(cx, top + 90), hint, 17, Color.WHITE, 750)
@@ -270,7 +365,7 @@ func _draw() -> void:
 	var bx := safe.position.x + 24
 	_band(Rect2(bx - 30, top + 12, 300, 42), NAVY)
 	_diamond(Vector2(bx + 8, top + 34), 12.0, TEAM[p.team])
-	_text(Vector2(bx + 126, top + 32), Sim.ROLE_NAMES[p.role].to_upper() + ("  -  BALL" if sim.ball.holder == p else ""), 16, Color(0.97, 0.92, 0.82), 200)
+	_text(Vector2(bx + 126, top + 32), Profile.full_name(p, p.slot == 0).get_slice(" ", 0).to_upper() + ("  -  QUAFFLE" if sim.ball.holder == p else ""), 16, Color(0.97, 0.92, 0.82), 200)
 	draw_rect(Rect2(bx + 28, top + 40, 190, 5), Color(0, 0, 0, 0.45))
 	draw_rect(Rect2(bx + 28, top + 40, 190 * p.stamina / 100.0, 5), Color(0.9, 0.78, 0.45) if p.stamina > 25 else Color(0.92, 0.35, 0.2))
 	# touch controls

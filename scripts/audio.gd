@@ -5,8 +5,27 @@ const RATE := 22050
 var sounds := {}
 var players: Array[AudioStreamPlayer] = []
 var music: AudioStreamPlayer
+var music_b: AudioStreamPlayer
+var _fade: Tween
 var wind: AudioStreamPlayer
+var crowd: AudioStreamPlayer
+var rush: AudioStreamPlayer
+var track := ""
 var _next := 0
+
+## Crowd reactions: [variations, quiet time before the same kind again, volume, matters]
+const REACTIONS := {
+	"goal": [["cheer_1", "cheer_2", "cheer_3"], 1.0, 0.0, true],
+	"applause": [["applause_1", "applause_2"], 3.5, -3.0, false],
+	"dodge": [["whistle_1", "whistle_2", "applause_2"], 3.0, -5.0, false],
+	"save": [["cheer_2", "applause_1", "whistle_1"], 3.0, -3.0, false],
+	"close": [["gasp_1", "gasp_2"], 3.0, -2.0, false],
+	"chant": [["chant"], 18.0, -9.0, false],
+	"wisp": [["gasp_1"], 5.0, 0.0, true],
+	"triumph": [["roar"], 2.0, 2.0, true],
+}
+var voices: Array[AudioStreamPlayer] = []
+var _last := {} # kind -> [time, variation]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -33,19 +52,28 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		players.append(p)
-	music = AudioStreamPlayer.new()
-	music.bus = "Music"
-	# original modal loop
-	music.stream = _notes([220, 330, 440, 330, 262, 392, 523, 392, 196, 294, 392, 294, 247, 370, 494, 370], 0.34, 0.16)
-	_loop(music.stream)
-	add_child(music)
-	music.play()
-	wind = AudioStreamPlayer.new()
-	wind.bus = "SFX"
-	wind.stream = _sweep(3.0, 80, 80, 1.0, 0.05, false)
-	_loop(wind.stream)
-	add_child(wind)
-	wind.play()
+	music = _loop_player("Music", 0.0)
+	wind = _loop_player("SFX", -14.0)
+	crowd = _loop_player("SFX", -60.0)
+	rush = _loop_player("SFX", -60.0)
+	wind.stream = _file("wind", true)
+	crowd.stream = _file("crowd", true)
+	rush.stream = wind.stream
+	rush.pitch_scale = 1.9
+	for p in [wind, crowd, rush]:
+		p.play()
+	# recorded and designed effects replace the synthesized placeholders
+	for n in ["cheer", "whoosh", "catch", "shoot", "pass", "hit", "bump", "click", "goal", "wisp", "count"]:
+		sounds[n] = _file(n, false)
+	music_b = _loop_player("Music", -60.0)
+	for n in ["achievement", "chime", "chant", "roar"]:
+		sounds[n] = _file(n, false)
+	for kind in REACTIONS:
+		for n: String in REACTIONS[kind][0]:
+			sounds[n] = _file(n, false)
+	for i in 3:
+		voices.append(_loop_player("SFX", 0.0))
+	set_music("menu")
 	apply_volumes()
 
 func apply_volumes() -> void:
@@ -54,6 +82,67 @@ func apply_volumes() -> void:
 		var v: float = Store.get_setting(pair[1])
 		AudioServer.set_bus_volume_db(i, linear_to_db(max(v, 0.0001)))
 		AudioServer.set_bus_mute(i, v <= 0.01)
+
+func _file(n: String, looped: bool) -> AudioStreamWAV:
+	var w: AudioStreamWAV = load("res://assets/audio/%s.wav" % n)
+	if looped:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_end = int(w.get_length() * w.mix_rate)
+	return w
+
+func _loop_player(bus: String, db: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.bus = bus
+	p.volume_db = db
+	add_child(p)
+	return p
+
+const LOOPS := ["menu", "match", "snitch"]
+
+## Crossfades to a looping cue ("menu", "match", "snitch") or a one-shot ("opening", "victory", "defeat").
+func set_music(n: String) -> void:
+	if n == track:
+		return
+	var fade := 0.35 if n in ["opening", "victory", "defeat"] else 1.4
+	track = n
+	var old := music
+	music = music_b
+	music_b = old
+	music.stream = _file(n, n in LOOPS)
+	music.volume_db = -30.0
+	music.play()
+	if _fade != null:
+		_fade.kill()
+	_fade = create_tween().set_parallel()
+	_fade.tween_property(music, "volume_db", 0.0, fade)
+	_fade.tween_property(old, "volume_db", -60.0, fade)
+	_fade.chain().tween_callback(old.stop)
+
+## Crowd level and the rush of air follow the match; call every frame.
+func atmosphere(in_match: bool, speed: float) -> void:
+	var k := clampf((speed - 8.0) / 20.0, 0.0, 1.0)
+	rush.volume_db = lerpf(rush.volume_db, linear_to_db(maxf(k * k * 0.55, 0.001)), 0.08)
+	crowd.volume_db = lerpf(crowd.volume_db, -13.0 if in_match else -24.0, 0.04)
+
+## Plays one of a kind's variations, never the same twice running, without piling the crowd up.
+func react(kind: String) -> bool:
+	var r: Array = REACTIONS[kind]
+	var now := Time.get_ticks_msec() / 1000.0
+	var last: Array = _last.get(kind, [-100.0, ""])
+	if now - last[0] < r[1]:
+		return false
+	var free: Array = voices.filter(func(v): return not v.playing)
+	if free.is_empty() and not r[3]:
+		return false
+	var voice: AudioStreamPlayer = free[0] if not free.is_empty() else voices[randi() % voices.size()]
+	var choices: Array = r[0].filter(func(n): return n != last[1] or r[0].size() == 1)
+	var pick: String = choices[randi() % choices.size()]
+	_last[kind] = [now, pick]
+	voice.stream = sounds[pick]
+	voice.volume_db = r[2]
+	voice.pitch_scale = randf_range(0.95, 1.05)
+	voice.play()
+	return true
 
 func play(n: String) -> void:
 	if not sounds.has(n):
