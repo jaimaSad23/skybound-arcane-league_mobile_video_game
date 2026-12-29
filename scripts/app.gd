@@ -1,8 +1,9 @@
 extends Node
 ## Screen flow: menus, match, pause, results, training.
 
-const NAVY := Color(0.05, 0.08, 0.18, 0.92)
-const GOLD := Color(0.95, 0.76, 0.32)
+const NAVY := Color(0.03, 0.045, 0.09, 0.82)
+const GOLD := Color(0.86, 0.72, 0.45)
+const FONT := preload("res://assets/cinzel.ttf")
 const DIFFICULTIES := ["Easy", "Normal", "Hard"]
 const TRAINING := [
 	"1/7  Push the stick up to fly fast",
@@ -216,16 +217,17 @@ func _box(color: Color, border := GOLD) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
 	s.border_color = border
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(10)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(3)
 	s.set_content_margin_all(10)
 	return s
 
 func _theme() -> Theme:
 	var th := Theme.new()
-	th.default_font_size = 24
-	th.set_stylebox("normal", "Button", _box(Color(0.08, 0.13, 0.28)))
-	th.set_stylebox("hover", "Button", _box(Color(0.14, 0.22, 0.44)))
+	th.default_font = FONT
+	th.default_font_size = 22
+	th.set_stylebox("normal", "Button", _box(Color(0.07, 0.09, 0.16, 0.85), Color(GOLD, 0.55)))
+	th.set_stylebox("hover", "Button", _box(Color(0.13, 0.17, 0.3, 0.9)))
 	th.set_stylebox("pressed", "Button", _box(Color(0.5, 0.38, 0.12)))
 	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	th.set_stylebox("panel", "PanelContainer", _box(NAVY))
@@ -245,7 +247,7 @@ func _button(parent: Node, text: String, action: Callable, width := 320.0) -> Bu
 	var b := Button.new()
 	b.text = text
 	b.name = text.validate_node_name()
-	b.custom_minimum_size = Vector2(width, 56)
+	b.custom_minimum_size = Vector2(width, 52)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func():
 		Audio.play("click")
@@ -298,7 +300,7 @@ func _screen_team(v: VBoxContainer) -> void:
 		var b := _button(v, Sim.TEAM_NAMES[i], func():
 			team = i
 			show_screen("difficulty"), 420)
-		b.add_theme_stylebox_override("normal", _box([Color(0.45, 0.07, 0.1), Color(0.08, 0.25, 0.5)][i]))
+		b.add_theme_stylebox_override("normal", _box([Color(0.36, 0.05, 0.06, 0.92), Color(0.06, 0.16, 0.36, 0.92)][i]))
 	_button(v, "Back", show_screen.bind("main"))
 
 func _screen_difficulty(v: VBoxContainer) -> void:

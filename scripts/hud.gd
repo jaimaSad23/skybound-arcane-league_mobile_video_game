@@ -4,9 +4,10 @@ extends Control
 
 signal pause_pressed
 
-const NAVY := Color(0.05, 0.08, 0.18, 0.82)
-const GOLD := Color(0.95, 0.76, 0.32)
-const TEAM := [Color(0.82, 0.16, 0.18), Color(0.25, 0.55, 0.95)]
+const NAVY := Color(0.035, 0.05, 0.1, 0.62)
+const GOLD := Color(0.86, 0.72, 0.45)
+const TEAM := [Color(0.82, 0.24, 0.22), Color(0.36, 0.6, 0.92)]
+const FONT := preload("res://assets/cinzel.ttf")
 
 var sim: Sim
 var world: World
@@ -36,14 +37,13 @@ func layout() -> void:
 			safe = safe.intersection(Rect2(area.position * k, area.size * k))
 	var e := safe.end
 	buttons = {
-		"action": [e - Vector2(130, 130), 74.0], "pass": [e - Vector2(292, 90), 54.0],
-		"boost": [e - Vector2(108, 302), 56.0], "dodge": [e - Vector2(264, 232), 50.0],
-		"up": [e - Vector2(422, 172), 48.0], "down": [e - Vector2(422, 62), 48.0],
-		"switch": [e - Vector2(90, 440), 46.0], "pause": [Vector2(e.x - 52, safe.position.y + 48), 34.0],
+		"action": [e - Vector2(102, 102), 56.0], "pass": [e - Vector2(232, 70), 40.0],
+		"boost": [e - Vector2(80, 236), 42.0], "dodge": [e - Vector2(200, 190), 38.0],
+		"up": [e - Vector2(338, 134), 36.0], "down": [e - Vector2(338, 50), 36.0],
+		"switch": [e - Vector2(72, 344), 32.0], "pause": [Vector2(e.x - 42, safe.position.y + 40), 24.0],
 	}
 	if stick_id < 0:
-		stick_origin = Vector2(safe.position.x + 170, e.y - 170)
-
+		stick_origin = Vector2(safe.position.x + 150, e.y - 140)
 func release_all() -> void:
 	stick_id = -1
 	stick = Vector2.ZERO
@@ -52,7 +52,7 @@ func release_all() -> void:
 
 func button_at(p: Vector2) -> String:
 	for n in buttons:
-		if p.distance_to(buttons[n][0]) <= buttons[n][1] + 8.0:
+		if p.distance_to(buttons[n][0]) <= buttons[n][1] + 12.0:
 			return n
 	return ""
 
@@ -75,7 +75,7 @@ func touch(index: int, pos: Vector2, pressed: bool) -> void:
 
 func drag(index: int, pos: Vector2) -> void:
 	if index == stick_id:
-		stick = ((pos - stick_origin) / 90.0).limit_length(1.0)
+		stick = ((pos - stick_origin) / 74.0).limit_length(1.0)
 
 func press(b: String) -> void:
 	if b == "pause":
@@ -137,10 +137,76 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _text(p: Vector2, s: String, fs: int, color := Color.WHITE, width := 600.0) -> void:
-	var font := ThemeDB.fallback_font
 	var at := p - Vector2(width / 2.0, 0)
-	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, 6, Color(0, 0, 0, 0.7))
-	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, color)
+	draw_string_outline(FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, 4, Color(0, 0, 0, 0.55))
+	draw_string(FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, width, fs, color)
+
+## Horizontal band that fades out at both ends, edged with a hairline.
+func _band(r: Rect2, color: Color) -> void:
+	var clear := Color(color, 0.0)
+	var x := [r.position.x, r.position.x + r.size.x * 0.18, r.end.x - r.size.x * 0.18, r.end.x]
+	var c := [clear, color, color, clear]
+	var line := [Color(GOLD, 0.0), Color(GOLD, 0.7), Color(GOLD, 0.7), Color(GOLD, 0.0)]
+	for i in 3:
+		draw_polygon(PackedVector2Array([Vector2(x[i], r.position.y), Vector2(x[i + 1], r.position.y), Vector2(x[i + 1], r.end.y), Vector2(x[i], r.end.y)]),
+			PackedColorArray([c[i], c[i + 1], c[i + 1], c[i]]))
+		for y in [r.position.y, r.end.y]:
+			draw_polyline_colors(PackedVector2Array([Vector2(x[i], y), Vector2(x[i + 1], y)]), PackedColorArray([line[i], line[i + 1]]), 1.0, true)
+
+func _diamond(p: Vector2, r: float, color: Color) -> void:
+	var pts := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r * 0.75, 0), p + Vector2(0, r), p + Vector2(-r * 0.75, 0)])
+	draw_colored_polygon(pts, color)
+	pts.append(pts[0])
+	draw_polyline(pts, Color(GOLD, 0.9), 1.5, true)
+
+func _icon(kind: String, c: Vector2, r: float) -> void:
+	var col := Color(1.0, 0.95, 0.85, 0.95)
+	var w := maxf(2.0, r * 0.09)
+	var u := r * 0.5
+	var lines := func(points: Array) -> void:
+		var pts := PackedVector2Array()
+		for q: Vector2 in points:
+			pts.append(c + q * u)
+		draw_polyline(pts, col, w, true)
+	var ring := func(o: Vector2, rad: float, from := 0.0, to := TAU) -> void:
+		draw_arc(c + o * u, rad * u, from, to, 24, col, w, true)
+	match kind:
+		"SHOOT":
+			ring.call(Vector2(0.3, -0.3), 0.6)
+			lines.call([Vector2(-0.95, 0.95), Vector2(0.25, -0.25)])
+			lines.call([Vector2(-0.25, -0.2), Vector2(0.3, -0.3), Vector2(0.2, 0.25)])
+		"CATCH", "STEAL":
+			ring.call(Vector2.ZERO, 0.34)
+			ring.call(Vector2.ZERO, 0.85, 0.35, PI - 0.35)
+			ring.call(Vector2.ZERO, 0.85, PI + 0.35, TAU - 0.35)
+		"BLOCK":
+			lines.call([Vector2(-0.7, -0.7), Vector2(0, -0.95), Vector2(0.7, -0.7), Vector2(0.55, 0.35), Vector2(0, 0.95), Vector2(-0.55, 0.35), Vector2(-0.7, -0.7)])
+		"STRIKE":
+			lines.call([Vector2(0.2, -1), Vector2(-0.45, 0.15), Vector2(0.05, 0.1), Vector2(-0.2, 1), Vector2(0.55, -0.2), Vector2(0.0, -0.15), Vector2(0.2, -1)])
+		"CAPTURE":
+			ring.call(Vector2.ZERO, 0.25)
+			for s in [-1.0, 1.0]:
+				lines.call([Vector2(0.3 * s, -0.05), Vector2(1.0 * s, -0.65), Vector2(0.75 * s, -0.05), Vector2(0.95 * s, 0.0), Vector2(0.3 * s, 0.2)])
+		"pass":
+			lines.call([Vector2(-0.8, -0.35), Vector2(0.75, -0.35), Vector2(0.4, -0.7)])
+			lines.call([Vector2(0.8, 0.35), Vector2(-0.75, 0.35), Vector2(-0.4, 0.7)])
+		"boost":
+			for dy in [-0.45, 0.35]:
+				lines.call([Vector2(-0.65, dy + 0.35), Vector2(0, dy - 0.3), Vector2(0.65, dy + 0.35)])
+		"dodge":
+			ring.call(Vector2.ZERO, 0.7, PI * 0.15, PI * 1.65)
+			lines.call([Vector2(0.05, -0.95), Vector2(0.4, -0.62), Vector2(0.0, -0.32)])
+		"up":
+			lines.call([Vector2(-0.7, 0.3), Vector2(0, -0.4), Vector2(0.7, 0.3)])
+		"down":
+			lines.call([Vector2(-0.7, -0.3), Vector2(0, 0.4), Vector2(0.7, -0.3)])
+		"switch":
+			ring.call(Vector2(0, -0.4), 0.32)
+			ring.call(Vector2(0, 0.85), 0.75, PI * 1.15, PI * 1.85)
+			lines.call([Vector2(0.55, -0.75), Vector2(0.95, -0.35), Vector2(0.55, 0.05)])
+		"pause":
+			for x in [-0.3, 0.3]:
+				lines.call([Vector2(x, -0.55), Vector2(x, 0.55)])
 
 func _marker(world_pos: Vector3, label: String, color: Color, edge := true) -> void:
 	var cam := world.camera
@@ -155,8 +221,11 @@ func _marker(world_pos: Vector3, label: String, color: Color, edge := true) -> v
 		var dir := Vector2(local.x, -local.y).normalized()
 		p = area.get_center() + dir * area.size * 0.5
 		p = p.clamp(area.position, area.end)
-	draw_colored_polygon(PackedVector2Array([p + Vector2(0, -10), p + Vector2(9, 0), p + Vector2(0, 10), p + Vector2(-9, 0)]), color)
-	_text(p + Vector2(0, -16), label, 18, color, 160)
+	else:
+		p.y -= 26.0
+	_diamond(p, 7.0, Color(color, 0.85))
+	if off or label.begins_with("!") or label == "AIM":
+		_text(p + Vector2(0, -12), label, 14, color, 160)
 
 func _draw() -> void:
 	if sim == null or world == null or world.camera == null:
@@ -164,60 +233,60 @@ func _draw() -> void:
 	var cx := safe.get_center().x
 	var top := safe.position.y
 	var p := sim.player
-	# world markers
 	if p != null and sim.state != Sim.State.ENDED:
 		if sim.ball.holder != p:
-			var bc: Color = Color.WHITE if sim.ball.holder == null else TEAM[sim.ball.holder.team]
-			_marker(sim.ball.pos, "BALL", bc)
+			_marker(sim.ball.pos, "BALL", Color.WHITE if sim.ball.holder == null else TEAM[sim.ball.holder.team])
 		if sim.wisp_active:
 			_marker(sim.wisp_pos, "WISP", GOLD)
 		for h in sim.hazards:
 			if h.target == p and h.rest <= 0.0:
-				_marker(h.pos, "! ORB !", Color(0.9, 0.4, 1.0))
+				_marker(h.pos, "! ORB !", Color(0.85, 0.5, 1.0))
 		if sim.ball.holder == p:
 			var i := sim.aim_hoop(p)
-			if i >= 0:
-				_marker(Sim.hoop_pos(p.team, i), "AIM", GOLD)
-			else:
-				_marker(Sim.hoop_pos(p.team, 1), "GOAL", GOLD)
+			_marker(Sim.hoop_pos(p.team, maxi(i, 0) if i >= 0 else 1), "AIM" if i >= 0 else "GOAL", GOLD)
 			var mate := sim.pass_target(p)
 			if mate != null:
 				_marker(mate.pos, "PASS", TEAM[p.team], false)
-	# scoreboard
 	if not sim.training:
-		draw_rect(Rect2(cx - 280, top + 8, 560, 64), NAVY)
-		draw_rect(Rect2(cx - 280, top + 8, 560, 64), GOLD, false, 2.0)
-		_text(Vector2(cx - 180, top + 34), "PHOENIX", 20, TEAM[0], 180)
-		_text(Vector2(cx - 180, top + 64), str(sim.score[0]), 30, Color.WHITE, 180)
-		_text(Vector2(cx + 180, top + 34), "WOLVES", 20, TEAM[1], 180)
-		_text(Vector2(cx + 180, top + 64), str(sim.score[1]), 30, Color.WHITE, 180)
+		_band(Rect2(cx - 250, top + 10, 500, 44), NAVY)
+		_diamond(Vector2(cx - 180, top + 32), 11.0, TEAM[0])
+		_diamond(Vector2(cx + 180, top + 32), 11.0, TEAM[1])
+		_text(Vector2(cx - 118, top + 38), "PHOENIX", 16, Color.WHITE, 120)
+		_text(Vector2(cx + 118, top + 38), "WOLVES", 16, Color.WHITE, 120)
+		_text(Vector2(cx - 54, top + 43), str(sim.score[0]), 27, Color.WHITE, 70)
+		_text(Vector2(cx + 54, top + 43), str(sim.score[1]), 27, Color.WHITE, 70)
 		var secs := int(ceil(sim.time_left))
-		_text(Vector2(cx, top + 52), "OVERTIME" if sim.overtime else "%d:%02d" % [secs / 60, secs % 60], 32, GOLD, 180)
+		_text(Vector2(cx, top + 40), "SUDDEN DEATH" if sim.overtime else "%d:%02d" % [secs / 60, secs % 60], 12 if sim.overtime else 21, Color(1.0, 0.9, 0.65), 90)
 	if sim.state == Sim.State.COUNTDOWN:
-		_text(Vector2(cx, size.y * 0.42), str(int(ceil(sim.state_t))), 110, GOLD)
+		_text(Vector2(cx, size.y * 0.4), str(int(ceil(sim.state_t))), 96, Color(1.0, 0.92, 0.75))
 	elif banner_t > 0.0:
-		_text(Vector2(cx, size.y * 0.3), banner, 44, GOLD, 1100)
+		_band(Rect2(cx - 420, size.y * 0.2, 840, 58), Color(NAVY, 0.55 * minf(1.0, banner_t * 2.0)))
+		_text(Vector2(cx, size.y * 0.2 + 39), banner, 28, Color(1.0, 0.9, 0.68, minf(1.0, banner_t * 2.0)), 1100)
 	if hint != "":
-		draw_rect(Rect2(cx - 400, top + 84, 800, 48), NAVY)
-		_text(Vector2(cx, top + 116), hint, 24, Color.WHITE, 790)
+		_band(Rect2(cx - 380, top + 66, 760, 36), NAVY)
+		_text(Vector2(cx, top + 90), hint, 17, Color.WHITE, 750)
 	if p == null:
 		return
-	# role and stamina
-	var bx := safe.position.x + 20
-	draw_rect(Rect2(bx, top + 8, 260, 64), NAVY)
-	_text(Vector2(bx + 130, top + 34), Sim.ROLE_NAMES[p.role].to_upper() + ("  (has ball)" if sim.ball.holder == p else ""), 20, TEAM[p.team], 250)
-	draw_rect(Rect2(bx + 14, top + 46, 232, 16), Color(0, 0, 0, 0.6))
-	draw_rect(Rect2(bx + 14, top + 46, 232 * p.stamina / 100.0, 16), Color(0.35, 0.9, 0.55) if p.stamina > 25 else Color(0.95, 0.4, 0.2))
+	var bx := safe.position.x + 24
+	_band(Rect2(bx - 30, top + 12, 300, 42), NAVY)
+	_diamond(Vector2(bx + 8, top + 34), 12.0, TEAM[p.team])
+	_text(Vector2(bx + 126, top + 32), Sim.ROLE_NAMES[p.role].to_upper() + ("  -  BALL" if sim.ball.holder == p else ""), 16, Color(0.97, 0.92, 0.82), 200)
+	draw_rect(Rect2(bx + 28, top + 40, 190, 5), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(bx + 28, top + 40, 190 * p.stamina / 100.0, 5), Color(0.9, 0.78, 0.45) if p.stamina > 25 else Color(0.92, 0.35, 0.2))
 	# touch controls
-	draw_circle(stick_origin, 90, Color(0.05, 0.08, 0.18, 0.45))
-	draw_arc(stick_origin, 90, 0, TAU, 40, GOLD, 3.0)
-	draw_circle(stick_origin + stick * 70.0, 38, Color(0.95, 0.76, 0.32, 0.8))
-	var labels := {"action": sim.action_label(p), "pass": "PASS" if sim.ball.holder == p else "CALL",
-		"boost": "BOOST", "dodge": "DODGE", "up": "UP", "down": "DOWN", "switch": "SWITCH", "pause": "II"}
+	draw_circle(stick_origin, 74, Color(0.03, 0.04, 0.08, 0.22))
+	draw_arc(stick_origin, 74, 0, TAU, 56, Color(GOLD, 0.45), 1.5, true)
+	draw_circle(stick_origin + stick * 56.0, 28, Color(0.95, 0.9, 0.8, 0.42))
+	draw_arc(stick_origin + stick * 56.0, 28, 0, TAU, 40, Color(GOLD, 0.8), 1.5, true)
 	var active := held.values()
-	for n in buttons:
+	var label := sim.action_label(p)
+	for n: String in buttons:
 		var c: Vector2 = buttons[n][0]
 		var rad: float = buttons[n][1]
-		draw_circle(c, rad, Color(0.95, 0.76, 0.32, 0.6) if active.has(n) else Color(0.05, 0.08, 0.18, 0.6))
-		draw_arc(c, rad, 0, TAU, 40, GOLD, 3.0)
-		_text(c + Vector2(0, 8), labels[n], 26 if n == "action" else 19, Color.WHITE, rad * 2.2)
+		draw_circle(c, rad, Color(GOLD, 0.45) if active.has(n) else Color(0.03, 0.04, 0.09, 0.34))
+		draw_arc(c, rad, 0, TAU, 48, Color(GOLD, 0.65), 1.5, true)
+		if n == "action":
+			_icon(label, c + Vector2(0, -8), rad * 0.8)
+			_text(c + Vector2(0, 36), label, 12, Color.WHITE, 120)
+		else:
+			_icon(n, c, rad)

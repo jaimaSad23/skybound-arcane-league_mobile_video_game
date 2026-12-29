@@ -1,7 +1,7 @@
-# Test report, 2026-12-30 (Windows 11, Godot 4.8)
-- `--selftest` headless: **81 passed, 0 failed** (possession, goals, restart, timer, overtime, wisp, switching, dodge, orbs, flight, persistence incl. corrupt saves, menu buttons, pause/resume/restart, simulated multitouch, training).
-- 12 simulated AI-only matches all finished: 133 goals, 36 wisp captures, no stuck strikers. These have no human player.
-- Desktop screenshots at 1600x720: 51-60 FPS, 59-177 draw calls (PC, not the phone).
-- APK: signature verifies; `com.talhamuammar.skybound` 0.1.0, arm64-v8a, min SDK 24, target 36, only VIBRATE permission.
-- aapt2 warns that the template's themed (monochrome) icon file is missing.
-- **Not tested:** installing or running on a phone, real touch, vibration, audio by ear, phone performance.
+# Test report, 2026-12-30 (Windows 11, Godot 4.8), build 0.2.0
+- `--selftest` headless: **82 passed, 0 failed**, including a live-match check that the Aether Wisp appears at 60 s (measured 60.02 s).
+- 12 AI-only matches all finished, no stuck strikers.
+- Screenshots at 1600x720 inspected. On this PC (Intel UHD 620): 23-34 ms per frame, about 600-970k triangles, under 300 draw calls.
+- Mobile renderer runs on the PC at similar cost; Compatibility stays the default.
+- APK 66 MB, signature verifies.
+- **Not tested:** anything on the phone (install, frame rate, touch, control size, audio).

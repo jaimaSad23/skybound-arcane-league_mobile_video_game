@@ -264,6 +264,16 @@ func _flows() -> void:
 	await _press("Restart")
 	check(app.sim.time_left == Sim.MATCH_TIME and not get_tree().paused, "restart")
 	await _frames(100)
+	# real match loop: the Wisp must not show up before 60 s of play
+	var appeared := -1.0
+	var guard := 0
+	while appeared < 0.0 and guard < 60 * 150:
+		await get_tree().physics_frame
+		guard += 1
+		if app.sim.wisp_active:
+			appeared = Sim.MATCH_TIME - app.sim.time_left
+	print("wisp first appeared after %.2f s of play" % appeared)
+	check(absf(appeared - Sim.WISP_DELAY) < 0.1, "wisp appears at 60 s in a live match")
 	app.sim.state = Sim.State.PLAYING
 	app.sim.score = [0, 30]
 	app.sim.time_left = 0.01
@@ -301,16 +311,40 @@ func _shot(file: String) -> void:
 	for i in 6:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	var start := Time.get_ticks_usec()
+	for i in 90:
+		await get_tree().process_frame
+	var ms := (Time.get_ticks_usec() - start) / 90000.0
+	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("res://build/%s.png" % file)
-	print("shot ", file, " fps=", Engine.get_frames_per_second(), " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	print("shot ", file, " ms=", snappedf(ms, 0.1), " tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+
+func _closeup(file: String, offset: Vector3) -> void:
+	var w: World = app.world
+	var r: Sim.Rider = app.sim.player
+	app.hud.visible = false
+	var at: Vector3 = w.views[0].root.position
+	w.camera.fov = 40
+	w.camera.position = at + offset
+	w.camera.look_at(at + Vector3(0, 0.45, 0))
+	await _shot(file)
+	app.hud.visible = true
 
 func _shots() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	await _frames(200)
 	await _shot("menu")
 	app.difficulty = 1
 	app.start_match()
 	await _frames(230)
 	await _shot("match")
+	get_tree().paused = true
+	app.sim.player.pos = Vector3(0, 8, 0)
+	app.sim.player.yaw = 0.0
+	app.world.sync(0.001)
+	await _closeup("close_front", Vector3(-2.6, 1.2, 4.2))
+	await _closeup("close_side", Vector3(-5.2, 0.8, -0.2))
+	get_tree().paused = false
 	app.sim.give_ball(app.sim.player)
 	app.sim.player.pos = Vector3(16, 13, 0)
 	app.sim.spawn_wisp()

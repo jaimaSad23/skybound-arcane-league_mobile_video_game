@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ctj6p0j02kvbj"
-path="res://.godot/imported/rider_frost.glb-56374f87cb75bb3f25528c2e45c16157.scn"
+uid="uid://dtp5td528hj8p"
+path="res://.godot/imported/rider.glb-484cad73c3ffdb1315d51c32c87fdcae.scn"
 
 [deps]
 
-source_file="res://assets/rider_frost.glb"
-dest_files=["res://.godot/imported/rider_frost.glb-56374f87cb75bb3f25528c2e45c16157.scn"]
+source_file="res://assets/rider.glb"
+dest_files=["res://.godot/imported/rider.glb-484cad73c3ffdb1315d51c32c87fdcae.scn"]
 
 [params]
 
